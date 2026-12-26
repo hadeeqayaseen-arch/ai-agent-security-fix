@@ -9,6 +9,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import blackbox
 from .core import Desk, StaleApproval
 from .examples import EXAMPLES
 
@@ -34,6 +35,8 @@ def make_handler(desk):
                 self._send(200, PAGE.read_bytes(), "text/html")
             elif self.path == "/api/state":
                 self._send(200, desk.state())
+            elif self.path == "/api/report":
+                self._send(200, blackbox.build_report(list(desk.history)))
             elif self.path == "/api/examples":
                 self._send(200, EXAMPLES)
             else:

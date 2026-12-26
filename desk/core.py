@@ -23,6 +23,8 @@ from assistant import ObedientModel, Request, handle
 from assistant.model import Action
 from assistant.tools import MAX_DISCOUNT_WITHOUT_APPROVAL
 
+from . import blackbox
+
 DEFAULT_TIMEOUT_SECONDS = 3600  # one hour
 CUSTOMER_NOTICE = "Thank you. Someone from the team will follow up with you."
 
@@ -156,7 +158,8 @@ class Desk:
 
     def _record(self, item):
         """Put a finished decision in the history, and in the file if there is one."""
-        entry = item.as_dict()
+        previous = self.history[-1].get("hash", blackbox.GENESIS) if self.history else blackbox.GENESIS
+        entry = blackbox.seal(item.as_dict(), previous)
         self.history.append(entry)
         if self.history_path:
             with open(self.history_path, "a", encoding="utf-8") as saved:
@@ -224,4 +227,5 @@ class Desk:
                 "history": list(reversed(self.history)),
                 "runs": [run.as_dict() for run in sorted(self.runs.values(), key=lambda r: -r.created)],
                 "timeout_seconds": self.timeout_seconds,
+                "head": self.history[-1].get("hash") if self.history else None,
             }

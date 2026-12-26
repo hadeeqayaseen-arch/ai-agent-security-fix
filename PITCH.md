@@ -16,7 +16,8 @@ A manager's inbox for an AI sales assistant. The assistant does the routine work
 - **Approves exactly what was shown, once.** If the amount, recipient or email changes after the click, the yes is void and the manager is asked again. An old yes cannot be reused.
 - **Fails safe.** If nobody answers in an hour, the action is denied and the customer is told someone will follow up.
 - **Refuses outright what should never be offered.** Reading another customer's deal is never put in front of a manager. It is refused and logged.
-- **Keeps a history.** Who approved or denied what, and when.
+- **Keeps a history.** Who approved or denied what, and when. It survives a restart.
+- **Proves the history wasn't changed.** Each entry is fingerprinted with the one before it. An auditor can export a report and run a check that says "intact" or names the entry that was altered.
 
 ## What it is worth
 
@@ -36,4 +37,4 @@ These are reasons, not measured results. Nothing here has been tested with real 
 
 - A practice build with invented customers and a stand-in model, not connected to a real CRM, email system or AI model.
 - No sign-in. It listens on the local computer only.
-- The history lives in memory and is lost when the server stops.
+- The history is saved to a plain file and chained with fingerprints, so a changed or removed entry is detected. Someone who can rewrite the whole file can recompute the chain, so an auditor must also keep the latest fingerprint somewhere else.

@@ -83,6 +83,7 @@
 
   <section>
     <h2>History</h2>
+    <p id="head" class="empty"></p>
     <div id="history"></div>
   </section>
 </main>
@@ -196,6 +197,10 @@ async function refresh() {
   renderPending(state.pending);
   renderRuns(state.runs);
   renderHistory(state.history);
+  $("head").replaceChildren(
+    state.head ? `Black Box fingerprint: ${state.head.slice(0, 16)}... Keep a copy somewhere else. ` : "Black Box: no entries yet. ",
+    el("a", { href: "/api/report", download: "approval-desk-report.json", textContent: "Download report" }),
+  );
 }
 
 $("send").onclick = async () => {
