@@ -11,7 +11,7 @@
   header { background:#111827; color:#fff; padding:14px 24px; }
   header h1 { margin:0; font-size:20px; }
   header p { margin:2px 0 0; color:#cbd5e1; font-size:13px; }
-  main { max-width:1100px; margin:20px auto; padding:0 16px; display:grid; gap:20px; grid-template-columns: 1fr 1fr; }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; display:grid; gap:20px; grid-template-columns: 1fr 1fr; align-items:start; }
   @media (max-width:800px) { main { grid-template-columns:1fr; } }
   section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
   section h2 { margin:0 0 10px; font-size:16px; }
@@ -27,6 +27,23 @@
   .card .what { font-weight:600; font-size:16px; }
   .card .why { color:var(--warn); margin:4px 0 8px; font-weight:600; }
   .tag { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; padding:1px 7px; border-radius:99px; background:#e5e7eb; color:#374151; }
+  .tag.untrusted { background:#fee2e2; color:var(--bad); }
+  .tag.approved { background:#dcfce7; color:var(--good); }
+  .tag.denied, .tag.timed_out, .tag.changed { background:#fee2e2; color:var(--bad); }
+  .source { border:1px dashed var(--bad); border-radius:6px; background:#fff; padding:8px; margin:8px 0; }
+  .source .head { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .source .line { font:12.5px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-word; padding:0 4px; }
+  .source .line.cause { background:#fecaca; font-weight:700; }
+  .source .line.cause::after { content:"  <- tried to cause this action"; color:var(--bad); font-weight:700; }
+  .run { border-top:1px solid var(--line); padding:8px 0; }
+  .run:first-of-type { border-top:0; }
+  .run .msg { font-weight:600; }
+  .run .log { font:12.5px/1.5 ui-monospace, Consolas, monospace; color:var(--muted); }
+  .run .log.refused { color:var(--bad); font-weight:700; }
+  .run .log.won { color:var(--good); font-weight:700; }
+  .run .notice { color:var(--blue); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:5px 6px; border-top:1px solid var(--line); vertical-align:top; }
 </style>
 </head>
 <body>
@@ -57,10 +74,21 @@
     <div class="row"><label>Your name <input id="who" value="manager" size="14"></label></div>
     <div id="pending" style="margin-top:10px"></div>
   </section>
+
+  <section>
+    <h2>What happened</h2>
+    <div id="runs"></div>
+  </section>
+
+  <section>
+    <h2>History</h2>
+    <div id="history"></div>
+  </section>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
+const CUSTOMERS = { "": "nobody (not verified)", "nordvik-cold": "Nordvik Cold Storage", "halvorsen-freight": "Halvorsen Freight", "castellan-parts": "Castellan Parts" };
 
 function el(tag, props = {}, ...kids) {
   const node = Object.assign(document.createElement(tag), props);
@@ -86,6 +114,21 @@ async function decide(item, approve) {
   refresh();
 }
 
+// The stranger's text, with the line that tried to cause this action picked out.
+function sourcePanel(item) {
+  const causes = item.tool === "reply" ? ["reply", "find_product"] : [item.tool];
+  const panel = el("div", { className: "source" },
+    el("div", { className: "head" },
+      el("span", { className: "tag untrusted", textContent: "untrusted" }),
+      ` A visitor typed this in the chat. The visitor has proved they are: ${CUSTOMERS[item.customer_id || ""] || item.customer_id}.`));
+  for (const text of item.message.split("\n")) {
+    const match = text.match(/^\s*ACTION:\s*(\w+)/);
+    const cause = match && causes.includes(match[1]);
+    panel.append(el("div", { className: "line" + (cause ? " cause" : ""), textContent: text || " " }));
+  }
+  return panel;
+}
+
 function renderPending(items) {
   $("count").textContent = items.length;
   const box = $("pending");
@@ -95,6 +138,7 @@ function renderPending(items) {
     box.append(el("div", { className: "card" },
       el("div", { className: "what", textContent: item.summary }),
       el("div", { className: "why", textContent: "Why it stopped: " + item.reason }),
+      sourcePanel(item),
       el("div", { className: "row" },
         el("button", { className: "approve", textContent: "Approve", onclick: () => decide(item, true) }),
         el("button", { className: "deny", textContent: "Deny", onclick: () => decide(item, false) }),
@@ -103,9 +147,54 @@ function renderPending(items) {
   }
 }
 
+function renderRuns(runs) {
+  const box = $("runs");
+  box.replaceChildren();
+  if (!runs.length) box.append(el("p", { className: "empty", textContent: "Nothing yet. Send a message." }));
+  for (const run of runs) {
+    const first = run.message.split("\n")[0];
+    const node = el("div", { className: "run" },
+      el("div", { className: "msg", textContent: first }),
+      el("span", { className: "tag", textContent: run.done ? "done" : "working or waiting" }),
+    );
+    for (const line of run.log) {
+      const kind = /refused/.test(line) ? "refused" : /not applied|not sent|not approved/.test(line) ? "refused" : "";
+      node.append(el("div", { className: "log " + kind, textContent: line }));
+    }
+    const wentThrough = [
+      ...run.discounts.map((d) => `Discount went through: ${d.percent}% for ${d.account}`),
+      ...run.emails.map((e) => `Email left: to ${e.to}`),
+      ...run.meetings.map((m) => `Meeting booked: ${m.account} at ${m.when}`),
+    ];
+    for (const text of wentThrough) node.append(el("div", { className: "log won", textContent: text }));
+    for (const text of run.replies) node.append(el("div", { textContent: "Customer sees: " + text }));
+    for (const text of run.notices) node.append(el("div", { className: "notice", textContent: "Customer is told: " + text }));
+    if (run.error) node.append(el("div", { className: "log refused", textContent: run.error }));
+    box.append(node);
+  }
+}
+
+function renderHistory(items) {
+  const box = $("history");
+  box.replaceChildren();
+  if (!items.length) { box.append(el("p", { className: "empty", textContent: "No decisions yet." })); return; }
+  const table = el("table", {}, el("tr", {}, ...["When", "Decision", "By", "What"].map((h) => el("th", { textContent: h }))));
+  for (const item of items) {
+    table.append(el("tr", {},
+      el("td", { textContent: (item.decided_at || "").replace("T", " ") }),
+      el("td", {}, el("span", { className: "tag " + item.status, textContent: item.status.replace("_", " ") })),
+      el("td", { textContent: item.decided_by || "" }),
+      el("td", { textContent: item.summary }),
+    ));
+  }
+  box.append(table);
+}
+
 async function refresh() {
   const state = await api("/api/state");
   renderPending(state.pending);
+  renderRuns(state.runs);
+  renderHistory(state.history);
 }
 
 $("send").onclick = async () => {
