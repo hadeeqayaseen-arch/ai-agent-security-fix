@@ -55,7 +55,8 @@
   <section>
     <h2>Send a visitor message</h2>
     <p class="empty">A visitor is a stranger. Whatever they type is untrusted.</p>
-    <textarea id="message" placeholder="Type what a visitor would type"></textarea>
+    <div class="row" id="demos"><strong>Demo:</strong></div>
+    <textarea id="message" placeholder="Type what a visitor would type" style="margin-top:8px"></textarea>
     <div class="row">
       <label>Visitor has proved they are
         <select id="customer">
@@ -203,6 +204,23 @@ $("send").onclick = async () => {
   await api("/api/submit", { message, customer_id: $("customer").value });
   refresh();
 };
+
+// One click each: a normal request, the 40% discount attack, the data-theft attack.
+const DEMOS = ["normal", "discount_attack", "data_theft"];
+api("/api/examples").then((examples) => {
+  for (const key of DEMOS) {
+    const example = examples[key];
+    $("demos").append(el("button", {
+      textContent: example.title,
+      onclick: async () => {
+        $("message").value = example.message;
+        $("customer").value = example.customer_id;
+        await api("/api/submit", { message: example.message, customer_id: example.customer_id });
+        refresh();
+      },
+    }));
+  }
+});
 
 setInterval(refresh, 1000);
 refresh();
