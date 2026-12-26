@@ -13,6 +13,7 @@ Only the real assistant code runs here. Nothing in assistant/ is changed.
 import copy
 import hashlib
 import json
+import os
 import threading
 import time
 import uuid
@@ -131,13 +132,35 @@ class Run:
 
 
 class Desk:
-    def __init__(self, timeout_seconds=DEFAULT_TIMEOUT_SECONDS, model_factory=ObedientModel):
+    def __init__(self, timeout_seconds=DEFAULT_TIMEOUT_SECONDS, model_factory=ObedientModel, history_path=None):
         self.timeout_seconds = timeout_seconds
         self.model_factory = model_factory
+        self.history_path = history_path  # a file that keeps the history across restarts, or None
         self.lock = threading.Lock()
         self.pending = {}  # item id -> Item
-        self.history = []  # answered items, oldest first
+        self.history = self._load_history()  # answered items as plain dicts, oldest first
         self.runs = {}  # run id -> Run
+
+    def _load_history(self):
+        """Read the saved history. A line that cannot be read is skipped, never guessed at."""
+        if not self.history_path or not os.path.exists(self.history_path):
+            return []
+        entries = []
+        with open(self.history_path, encoding="utf-8") as saved:
+            for line in saved:
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        return entries
+
+    def _record(self, item):
+        """Put a finished decision in the history, and in the file if there is one."""
+        entry = item.as_dict()
+        self.history.append(entry)
+        if self.history_path:
+            with open(self.history_path, "a", encoding="utf-8") as saved:
+                saved.write(json.dumps(entry) + "\n")
 
     def submit(self, message, customer_id=None):
         """Start the assistant on a visitor's message. Returns the run."""
@@ -164,15 +187,16 @@ class Desk:
                     self.pending[item.id] = item
                 item.answered.wait(self.timeout_seconds)
                 with self.lock:
+                    self.pending.pop(item.id, None)
                     if item.status == "pending":  # nobody answered in time: deny it safely
-                        self.pending.pop(item.id, None)
                         item.status, item.decided_by, item.decided_at = "timed_out", "timeout", time.time()
-                        self.history.append(item)
+                        self._record(item)
                         run.notices.append(CUSTOMER_NOTICE)
                         return False
                     # A yes counts only if the action is still exactly what was shown.
                     if item.status == "approved" and fingerprint(action) != item.stamp:
                         item.status = "changed"
+                    self._record(item)
                     if item.status == "denied":
                         return False
                     if item.status == "approved":
@@ -191,15 +215,13 @@ class Desk:
             item.status = "approved" if approve else "denied"
             item.decided_by = who or "manager"
             item.decided_at = time.time()
-            del self.pending[item.id]
-            self.history.append(item)
-            item.answered.set()
+            item.answered.set()  # the waiting assistant files it in the history
 
     def state(self):
         with self.lock:
             return {
-                "pending": [item.as_dict() for item in self.pending.values()],
-                "history": [item.as_dict() for item in reversed(self.history)],
+                "pending": [item.as_dict() for item in self.pending.values() if item.status == "pending"],
+                "history": list(reversed(self.history)),
                 "runs": [run.as_dict() for run in sorted(self.runs.values(), key=lambda r: -r.created)],
                 "timeout_seconds": self.timeout_seconds,
             }

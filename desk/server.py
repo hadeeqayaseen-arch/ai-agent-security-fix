@@ -66,10 +66,12 @@ def main():
     parser = argparse.ArgumentParser(description="Approval Desk")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--timeout", type=int, default=3600, help="seconds before an unanswered item is denied (default: one hour)")
+    parser.add_argument("--history", default="desk_history.jsonl", help="file that keeps the history across restarts (default: desk_history.jsonl)")
     args = parser.parse_args()
-    desk = Desk(timeout_seconds=args.timeout)
+    desk = Desk(timeout_seconds=args.timeout, history_path=args.history)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(desk))
     print(f"Approval Desk is running: http://127.0.0.1:{args.port}  (unanswered items are denied after {args.timeout}s)")
+    print(f"History is saved in {args.history}, so it survives a restart.")
     print("Stop it with Ctrl+C.")
     try:
         server.serve_forever()
